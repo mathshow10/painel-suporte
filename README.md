@@ -102,6 +102,9 @@ Antes de enviar um texto à IA, e-mails e números longos são trocados por marc
 
 - Edite a lista `RESPOSTAS_PADRAO` em `painel_suporte.py`, ou
 - Escreva a resposta no ticket e aperte `Ctrl+F9`: ela é guardada em `dados/respostas_custom_painel.json`.
+  A gravação é segura (nunca deixa o arquivo pela metade) e o painel guarda uma cópia por dia de `dados/` em
+  `dados/backups/AAAA-MM-DD/` (últimos 14 dias). Se o arquivo estragar, o painel guarda o estragado ao lado
+  (`.estragado-...`), volta a cópia boa mais nova e avisa; sem cópia boa, ele não grava por cima.
 
 Cada resposta tem `atalho`, `palavras_chave`, `categoria`, `titulo` e `resposta`. Regras de formato seguidas pelas
 respostas de exemplo: parágrafos separados por linha em branco, passos numerados só em procedimentos e `**negrito**`
@@ -143,7 +146,7 @@ docs/                      # imagens deste README
 ```
 
 Pastas criadas ao usar (não vão para o repositório, estão no `.gitignore`): `dados/` (`config_painel.json`,
-`usos_painel.json`, `respostas_custom_painel.json`, `casos_aprendidos_painel.json`, `erro_painel.log`) e
+`usos_painel.json`, `respostas_custom_painel.json`, `casos_aprendidos_painel.json`, `erro_painel.log`, `backups/`) e
 `relatorios/` (`buscas_sem_resultado.csv`, `lista_atalhos.html`).
 
 ## Testes
