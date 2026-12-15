@@ -68,6 +68,7 @@ import json
 import os
 import queue
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -96,6 +97,9 @@ ARQUIVO_CONFIG = os.path.join(PASTA_DADOS, "config_painel.json")
 ARQUIVO_LOG = os.path.join(PASTA_DADOS, "erro_painel.log")
 ARQUIVO_USOS = os.path.join(PASTA_DADOS, "usos_painel.json")
 ARQUIVO_WIKI_RB = os.path.join(PASTA_DADOS, "wiki_jogo_cache.json")
+# Uma cópia por dia dos arquivos de dados/ (fica em dados/backups/AAAA-MM-DD/; guarda os últimos dias).
+PASTA_BACKUPS = os.path.join(PASTA_DADOS, "backups")
+DIAS_DE_BACKUP = 14
 
 
 def _organizar_pastas() -> None:
@@ -246,16 +250,163 @@ def remover_acentos(texto: str) -> str:
     return "".join(c for c in nfkd if not unicodedata.combining(c)).lower().strip()
 
 
-def _ler_custom() -> List[Dict[str, object]]:
-    if not os.path.exists(ARQUIVO_CUSTOM):
-        return []
+# ----- respostas personalizadas: gravação segura + cópia diária ----------------
+# Antes, um arquivo estragado (ex.: o PC desligou no meio da gravação) era lido como lista vazia e o
+# próximo Ctrl+F9 gravava por cima, apagando todas as respostas. Agora:
+#   * a gravação é atômica (escreve num .tmp e troca de uma vez), então o arquivo nunca fica pela metade;
+#   * dados/ ganha uma cópia por dia em dados/backups/AAAA-MM-DD/;
+#   * se o arquivo estiver estragado, ele é guardado ao lado (.estragado-...) e a cópia boa mais nova volta;
+#   * sem cópia boa, o programa se recusa a salvar por cima e avisa (o arquivo fica como está).
+_CUSTOM_LOCK = threading.RLock()
+_AVISO_CUSTOM = ""                       # aviso pendente para mostrar na janela
+_ESTRAGADO_GUARDADO: Dict[Any, str] = {}  # (tamanho, mtime) do estragado que já foi guardado -> caminho da cópia
+
+
+class RespostasIlegiveis(Exception):
+    """O arquivo de respostas personalizadas está estragado e não há cópia boa para voltar."""
+
+
+def _anotar_no_log(texto: str) -> None:
     try:
-        with open(ARQUIVO_CUSTOM, "r", encoding="utf-8") as f:
-            dados = json.load(f)
-        return dados if isinstance(dados, list) else []
+        with open(ARQUIVO_LOG, "a", encoding="utf-8") as f:
+            f.write(f"\n[{time.strftime('%Y-%m-%d %H:%M:%S')}] {texto}\n")
     except Exception:
-        registrar_erro("ler respostas_custom_painel.json")
+        pass
+
+
+def _gravar_json_seguro(caminho: str, dados: Any, indent: int = 2) -> None:
+    """Grava num arquivo temporário e só então troca pelo original: ou fica o arquivo antigo, ou o novo inteiro."""
+    tmp = caminho + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(dados, f, ensure_ascii=False, indent=indent)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, caminho)
+
+
+def _limpar_backups_antigos() -> None:
+    try:
+        dias = sorted(n for n in os.listdir(PASTA_BACKUPS)
+                      if re.fullmatch(r"\d{4}-\d{2}-\d{2}", n) and os.path.isdir(os.path.join(PASTA_BACKUPS, n)))
+        for n in dias[:-DIAS_DE_BACKUP] if DIAS_DE_BACKUP > 0 else []:
+            shutil.rmtree(os.path.join(PASTA_BACKUPS, n), ignore_errors=True)
+    except OSError:
+        pass
+
+
+def fazer_backup_diario(hoje: Optional[str] = None) -> Optional[str]:
+    """Copia os .json de dados/ para dados/backups/AAAA-MM-DD/ (uma vez por dia). Devolve a pasta criada
+    ou None se a cópia de hoje já existia (ou se não deu para copiar; o erro vai para o log)."""
+    hoje = hoje or time.strftime("%Y-%m-%d")
+    destino = os.path.join(PASTA_BACKUPS, hoje)
+    if os.path.isdir(destino):
+        return None
+    parcial = destino + ".parcial"
+    try:
+        os.makedirs(PASTA_BACKUPS, exist_ok=True)
+        shutil.rmtree(parcial, ignore_errors=True)
+        os.makedirs(parcial)
+        for nome in os.listdir(PASTA_DADOS):
+            origem = os.path.join(PASTA_DADOS, nome)
+            if (os.path.isfile(origem) and nome.endswith(".json")
+                    and origem != ARQUIVO_WIKI_RB):          # o cache da wiki é grande e baixa de novo sozinho
+                shutil.copy2(origem, os.path.join(parcial, nome))
+        os.replace(parcial, destino)                          # a pasta do dia só aparece completa
+        _limpar_backups_antigos()
+        return destino
+    except Exception:
+        registrar_erro("backup diário de dados/")
+        shutil.rmtree(parcial, ignore_errors=True)
+        return None
+
+
+def _ler_lista_json(caminho: str) -> Optional[List[Dict[str, object]]]:
+    """A lista de respostas do arquivo, ou None se ele estiver estragado (vazio, cortado, formato errado)."""
+    try:
+        with open(caminho, "r", encoding="utf-8") as f:
+            dados = json.load(f)
+    except Exception:
+        return None
+    if not isinstance(dados, list) or not all(isinstance(r, dict) for r in dados):
+        return None
+    return dados
+
+
+def _backups_de_respostas() -> List[str]:
+    """Cópias diárias do arquivo de respostas, da mais nova para a mais velha."""
+    try:
+        dias = sorted((n for n in os.listdir(PASTA_BACKUPS) if re.fullmatch(r"\d{4}-\d{2}-\d{2}", n)), reverse=True)
+    except OSError:
         return []
+    nome = os.path.basename(ARQUIVO_CUSTOM)
+    return [c for c in (os.path.join(PASTA_BACKUPS, d, nome) for d in dias) if os.path.isfile(c)]
+
+
+def _guardar_estragado() -> str:
+    """Copia o arquivo estragado para o lado (uma vez por versão estragada). Devolve o caminho da cópia."""
+    st = os.stat(ARQUIVO_CUSTOM)
+    marca = (st.st_size, st.st_mtime_ns)
+    copia = _ESTRAGADO_GUARDADO.get(marca)
+    if copia and os.path.exists(copia):
+        return copia
+    copia = ARQUIVO_CUSTOM + ".estragado-" + time.strftime("%Y%m%d-%H%M%S")
+    shutil.copy2(ARQUIVO_CUSTOM, copia)
+    _ESTRAGADO_GUARDADO[marca] = copia
+    return copia
+
+
+def _recuperar_custom() -> List[Dict[str, object]]:
+    """O arquivo de respostas está estragado: guarda-o ao lado e volta a cópia diária boa mais nova."""
+    global _AVISO_CUSTOM
+    try:
+        copia = _guardar_estragado()
+    except Exception:
+        registrar_erro("guardar respostas_custom_painel.json estragado")
+        raise RespostasIlegiveis(
+            "O arquivo de respostas personalizadas está estragado e não consegui fazer uma cópia dele, "
+            f"então não mexi em nada.\n\nArquivo: {ARQUIVO_CUSTOM}")
+    nome_copia = os.path.basename(copia)
+    for bk in _backups_de_respostas():
+        dados = _ler_lista_json(bk)
+        if dados is None:
+            continue
+        _gravar_json_seguro(ARQUIVO_CUSTOM, dados)
+        dia = os.path.basename(os.path.dirname(bk))
+        _AVISO_CUSTOM = (f"O arquivo das suas respostas personalizadas estava estragado. Voltei a cópia de {dia} "
+                         f"({len(dados)} respostas). Respostas salvas depois disso podem ter ficado de fora.\n\n"
+                         f"O arquivo estragado ficou guardado em dados/ como {nome_copia}.")
+        _anotar_no_log(f"respostas_custom_painel.json estragado: guardado como {nome_copia}; voltou a cópia de {dia}")
+        return dados
+    _AVISO_CUSTOM = (f"O arquivo das suas respostas personalizadas está estragado e não achei uma cópia boa. "
+                     f"Para não apagar nada, o painel não vai salvar respostas por cima dele.\n\n"
+                     f"Ele ficou guardado em dados/ como {nome_copia}. Para começar uma lista nova, "
+                     f"apague ou renomeie {os.path.basename(ARQUIVO_CUSTOM)} em dados/.")
+    _anotar_no_log(f"respostas_custom_painel.json estragado e sem cópia boa: guardado como {nome_copia}")
+    raise RespostasIlegiveis(_AVISO_CUSTOM)
+
+
+def _ler_custom(estrito: bool = False) -> List[Dict[str, object]]:
+    """Respostas personalizadas. Com estrito=True (antes de gravar), um arquivo estragado sem cópia boa
+    levanta RespostasIlegiveis em vez de virar lista vazia, para ninguém gravar por cima."""
+    with _CUSTOM_LOCK:
+        if not os.path.exists(ARQUIVO_CUSTOM):
+            return []
+        dados = _ler_lista_json(ARQUIVO_CUSTOM)
+        if dados is not None:
+            return dados
+        try:
+            return _recuperar_custom()
+        except RespostasIlegiveis:
+            if estrito:
+                raise
+            return []
+
+
+def pegar_aviso_respostas() -> str:
+    """Devolve (e limpa) o aviso pendente sobre o arquivo de respostas, para a janela mostrar."""
+    global _AVISO_CUSTOM
+    aviso, _AVISO_CUSTOM = _AVISO_CUSTOM, ""
+    return aviso
 
 
 def carregar_respostas() -> List[Dict[str, object]]:
@@ -267,21 +418,25 @@ def carregar_respostas() -> List[Dict[str, object]]:
 
 
 def salvar_resposta_custom(nova: Dict[str, object]) -> None:
-    lista = [r for r in _ler_custom() if r.get("atalho") != nova.get("atalho")]
-    lista.append(nova)
-    with open(ARQUIVO_CUSTOM, "w", encoding="utf-8") as f:
-        json.dump(lista, f, ensure_ascii=False, indent=2)
+    """Grava a resposta (substitui a de mesmo atalho). Levanta RespostasIlegiveis se o arquivo estiver
+    estragado e não houver cópia boa."""
+    with _CUSTOM_LOCK:
+        fazer_backup_diario()
+        lista = [r for r in _ler_custom(estrito=True) if r.get("atalho") != nova.get("atalho")]
+        lista.append(nova)
+        _gravar_json_seguro(ARQUIVO_CUSTOM, lista)
 
 
 def remover_resposta_custom(atalho: str) -> bool:
     """Apaga a versão personalizada (se existir). Retorna True se removeu algo."""
-    atual = _ler_custom()
-    lista = [r for r in atual if r.get("atalho") != atalho]
-    if len(lista) == len(atual):
-        return False
-    with open(ARQUIVO_CUSTOM, "w", encoding="utf-8") as f:
-        json.dump(lista, f, ensure_ascii=False, indent=2)
-    return True
+    with _CUSTOM_LOCK:
+        fazer_backup_diario()
+        atual = _ler_custom(estrito=True)
+        lista = [r for r in atual if r.get("atalho") != atalho]
+        if len(lista) == len(atual):
+            return False
+        _gravar_json_seguro(ARQUIVO_CUSTOM, lista)
+        return True
 
 
 def atalho_eh_custom(atalho: str) -> bool:
@@ -3462,6 +3617,7 @@ class Aplicacao:
             )
         ativar_dpi()
         self.cfg = carregar_config()
+        fazer_backup_diario()
         self.respostas = carregar_respostas()
         self.itens_atuais: List[Dict[str, object]] = []
         self.fila: "queue.Queue" = queue.Queue()
@@ -3508,6 +3664,13 @@ class Aplicacao:
             else:
                 self.root.iconify()
         self.root.after(25, self._poll)
+        self.root.after(600, self._mostrar_aviso_respostas)
+
+    def _mostrar_aviso_respostas(self, parent=None) -> None:
+        """Mostra o aviso sobre o arquivo de respostas (estragado/recuperado), se houver."""
+        aviso = pegar_aviso_respostas()
+        if aviso:
+            messagebox.showwarning("Respostas personalizadas", aviso, parent=parent or self.root)
 
     def px(self, n: int) -> int:
         return int(n * self.esc)
@@ -3833,9 +3996,20 @@ class Aplicacao:
             lista_kw = [k.strip() for k in e_kw.get().split(",") if k.strip()]
             if at not in lista_kw:
                 lista_kw.insert(0, at)
-            salvar_resposta_custom({"atalho": at, "palavras_chave": lista_kw,
-                                    "categoria": var_ca.get().strip() or "Personalizadas",
-                                    "frequencia": "Custom", "titulo": ti, "resposta": corpo})
+            try:
+                salvar_resposta_custom({"atalho": at, "palavras_chave": lista_kw,
+                                        "categoria": var_ca.get().strip() or "Personalizadas",
+                                        "frequencia": "Custom", "titulo": ti, "resposta": corpo})
+            except RespostasIlegiveis as e:
+                pegar_aviso_respostas()
+                messagebox.showerror("Resposta não salva", str(e), parent=m)
+                return
+            except Exception:
+                registrar_erro("salvar_resposta_custom")
+                messagebox.showerror("Resposta não salva", "Não consegui gravar a resposta. Suas respostas "
+                                     f"anteriores não foram mexidas.\n\nDetalhes em: {ARQUIVO_LOG}", parent=m)
+                return
+            self._mostrar_aviso_respostas(parent=m)
             self.respostas = carregar_respostas()
             self._recarregar_categorias()
             self._atualizar_lista()
@@ -4227,7 +4401,18 @@ class Aplicacao:
             return
         if messagebox.askyesno("Excluir", f"Excluir a versão personalizada de ;{at}?\n"
                                "(Se existir uma resposta padrão com esse atalho, ela volta a valer.)"):
-            remover_resposta_custom(at)
+            try:
+                remover_resposta_custom(at)
+            except RespostasIlegiveis as e:
+                pegar_aviso_respostas()
+                messagebox.showerror("Resposta não excluída", str(e))
+                return
+            except Exception:
+                registrar_erro("remover_resposta_custom")
+                messagebox.showerror("Resposta não excluída", "Não consegui gravar a mudança. Suas respostas "
+                                     f"não foram mexidas.\n\nDetalhes em: {ARQUIVO_LOG}")
+                return
+            self._mostrar_aviso_respostas()
             self.respostas = carregar_respostas()
             self._recarregar_categorias()
             self._atualizar_lista()
