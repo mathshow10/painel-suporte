@@ -1,5 +1,7 @@
 # Painel de Suporte
 
+[![Testes](https://github.com/mathshow10/painel-suporte/actions/workflows/testes.yml/badge.svg)](https://github.com/mathshow10/painel-suporte/actions/workflows/testes.yml)
+
 Ferramenta para Windows que **acelera o atendimento de tickets de suporte** de um jogo online: você digita um atalho
 em qualquer caixa de texto e a resposta pronta aparece, e uma IA ajuda a achar, melhorar e resumir respostas.
 
@@ -42,6 +44,8 @@ que pede print ou vídeo (`;pedirprint`) entre as opções.
 Também tem: ícone na bandeja, painel de busca, lista de atalhos em HTML (com busca), contador de usos (as respostas
 mais usadas aparecem primeiro) e relatório das buscas sem resultado, para saber que resposta está faltando.
 
+![Janela principal, com a lista de respostas, a prévia e as opções do expansor](docs/painel.png)
+
 ### Casos reais parecidos
 
 O programa pode consultar um arquivo de **tickets já respondidos** (aqui, `tickets_exemplo.json`, fictício) e buscar os
@@ -80,7 +84,7 @@ Requisitos: **Windows 10/11** e **Python 3.9+** (com Tkinter, que já vem no ins
 python painel_suporte.py
 ```
 
-Na primeira execução ele instala sozinho as dependências (`keyboard`, `pystray`, `pillow`). Para abrir sem janela
+Na primeira execução ele instala sozinho as dependências do `requirements.txt` (`keyboard`, `pystray`, `pillow`). Para abrir sem janela
 preta, use `iniciar_painel.vbs`. Para ver mensagens de erro, use `iniciar_painel_diagnostico.bat`.
 
 Outros modos: `--listar` (lista os atalhos), `--sem-expansor`, `--minimizado`, `--lista` (abre a lista de atalhos no
@@ -100,7 +104,7 @@ Antes de enviar um texto à IA, e-mails e números longos são trocados por marc
 
 ## Como usar com as suas respostas
 
-- Edite a lista `RESPOSTAS_PADRAO` em `painel_suporte.py`, ou
+- Edite a lista `RESPOSTAS_PADRAO` em [painel/respostas_padrao.py](painel/respostas_padrao.py), ou
 - Escreva a resposta no ticket e aperte `Ctrl+F9`: ela é guardada em `dados/respostas_custom_painel.json`.
   A gravação é segura (nunca deixa o arquivo pela metade) e o painel guarda uma cópia por dia de `dados/` em
   `dados/backups/AAAA-MM-DD/` (últimos 14 dias). Se o arquivo estragar, o painel guarda o estragado ao lado
@@ -111,13 +115,29 @@ respostas de exemplo: parágrafos separados por linha em branco, passos numerado
 em poucos trechos-chave. Ao colar, o texto vai também como **HTML** (`<p>`, `<strong>`), para o editor do ticket
 preservar parágrafos e negrito.
 
+## Como as partes conversam
+
+```mermaid
+flowchart LR
+  T["Teclado<br/>(hook global)"] --> E[Expansor]
+  C["Extensão<br/>do Chrome"] <-->|"HTTP em 127.0.0.1"| E
+  E -->|fila| J["Janela<br/>(thread do Tkinter)"]
+  J --> B["Busca local e<br/>casos parecidos"]
+  J -->|"outra thread"| G["Gemini, sem<br/>dados pessoais"]
+  G -->|fila| J
+  J --> E
+  E -->|cola| X["Caixa de texto<br/>do ticket"]
+```
+
 ## Decisões técnicas
 
 - **Hook global de teclado** (`keyboard`) com `suppress=True`: o callback precisa devolver `True`/`False` explícito, e as
   teclas que o próprio programa envia são ignoradas por uma flag. O programa também espera soltar Ctrl/Shift/Alt antes de
   enviar teclas, para não disparar atalhos do navegador sem querer.
 - **Tkinter não é thread-safe:** o hook e as chamadas de IA rodam em threads e mandam mensagens por uma fila, que a thread
-  da interface consome.
+  da interface consome. Cada tipo de mensagem tem um tratador ([janela.py](painel/ui/janela.py)).
+- **O teclado, a janela ativa e a área de transferência entram pelo construtor** do expansor
+  ([expansor.py](painel/expansor.py)), e por isso os testes trocam os três por versões falsas.
 - **Área de transferência via Win32 (`ctypes`)**, com texto simples e `HTML Format`, para colar com formatação.
 - **Caixinhas sem foco** (`WS_EX_NOACTIVATE`): aparecem perto do cursor sem roubar o foco do ticket; no Windows 11 usam
   cantos arredondados, borda e sombra do DWM, e transparência configurável (`popup_opacidade`).
@@ -136,13 +156,22 @@ preservar parágrafos e negrito.
 ## Estrutura
 
 ```
-painel_suporte.py          # o programa (arquivo único; procure os banners "# ====")
-tickets_exemplo.json       # tickets fictícios de exemplo (formato usado na busca de casos)
-extensao_chrome/           # extensão do Chrome: menu do botão direito + ponte para ler/colar no ticket
-iniciar_painel.vbs         # abre sem janela preta
-iniciar_painel.bat
-iniciar_painel_diagnostico.bat
-docs/                      # imagens deste README
+painel_suporte.py            # entrada do programa
+painel/
+  expansor.py                # percebe o ;atalho e as teclas Ctrl+F7 a F11, e cola a resposta
+  ponte_chrome.py            # servidor local que conversa com a extensão
+  area_transferencia.py      # área de transferência do Windows, com texto e HTML
+  respostas_padrao.py        # as respostas de exemplo
+  acervo.py                  # as suas respostas: gravação segura, cópia diária e recuperação
+  busca.py, casos.py         # busca nas respostas e nos tickets já respondidos
+  sugestoes.py               # escolhe a resposta para a mensagem do jogador
+  gemini.py, privacidade.py  # chamadas à IA e a troca de dados pessoais por marcadores
+  ticket.py, wiki.py         # leitura do ticket, reporte de bug e consulta a wikis
+  ui/                        # janela, editor, caixinhas perto do cursor e bandeja (Tkinter)
+extensao_chrome/             # menu do botão direito e ponte para ler e colar no ticket
+tests/                       # testes automáticos
+tickets_exemplo.json         # tickets fictícios (formato usado na busca de casos)
+iniciar_painel.vbs           # abre sem a janela preta (há também .bat e um .bat de diagnóstico)
 ```
 
 Pastas criadas ao usar (não vão para o repositório, estão no `.gitignore`): `dados/` (`config_painel.json`,
@@ -151,12 +180,22 @@ Pastas criadas ao usar (não vão para o repositório, estão no `.gitignore`): 
 
 ## Testes
 
-As funções que não dependem do Windows (busca de respostas, anonimização, conversão para HTML, leitura do ticket, reporte de bug) têm testes automáticos, rodados no GitHub Actions a cada push:
-
 ```bash
-pip install pytest
-python -m pytest -q
+pip install -r requirements-dev.txt
+python -m pytest
+ruff check .
 ```
+
+São 93 testes, e nenhum mexe no computador de quem roda: os arquivos vão para uma pasta temporária, a internet é
+bloqueada, e o teclado e a área de transferência são falsos. Eles cobrem:
+
+- o expansor inteiro, da tecla digitada até o texto colado;
+- a janela de verdade, aberta em uma área de trabalho invisível do Windows;
+- o servidor da extensão, com requisições HTTP, inclusive as que ele precisa recusar;
+- cota esgotada, chave recusada e modelo fora do ar na IA;
+- arquivo de respostas estragado e a volta da cópia boa.
+
+O GitHub Actions roda tudo a cada envio: no Windows, com o Python 3.9 e com o mais novo, e no Linux, sem a janela.
 
 ## Estado do projeto
 
