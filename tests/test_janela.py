@@ -5,6 +5,7 @@ No Windows ela é criada em uma área de trabalho invisível: nada aparece na te
 import ctypes
 import json
 import sys
+import time
 
 import pytest
 from falsos import esperar
@@ -36,6 +37,20 @@ def tela():
     yield
     user32.SetThreadDesktop(ctypes.c_void_p(atual))
     user32.CloseDesktop(ctypes.c_void_p(invisivel))
+
+
+def abrir_tk(*args, _tk=tk.Tk, **kwargs):
+    """No Windows do GitHub, o Tcl às vezes não consegue ler os próprios arquivos quando uma janela abre logo depois de outra.
+
+    É passageiro: tentar de novo resolve. Se o erro continuar, ele aparece.
+    """
+    for falta in (3, 2, 1, 0):
+        try:
+            return _tk(*args, **kwargs)
+        except tk.TclError:
+            if not falta:
+                raise
+            time.sleep(0.5)
 
 
 class BandejaFalsa:
@@ -83,6 +98,7 @@ def app(tela, dados, teclado, janela_ativa, area, ponte, sem_pausas, caixas, mon
     for modulo in (assistente_ia, janela):
         monkeypatch.setattr(modulo, "copiar_para_clipboard", area.copiar)
     monkeypatch.setattr(janela, "botao_esquerdo_pressionado", lambda: False)
+    monkeypatch.setattr(tk, "Tk", abrir_tk)
     a = janela.Aplicacao(kb=teclado, janela=janela_ativa, bandeja=BandejaFalsa(), minimizado=True)
     yield a
     a._fechar()
