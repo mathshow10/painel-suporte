@@ -232,7 +232,7 @@ class Aplicacao(EditorDeRespostas, AssistenteIA, RelatorioDeBuscas):
                                 wraplength=self.px(420), font=("Segoe UI", 9))
         self.lbl_kws.pack(fill=tk.X, pady=(0, 10))
         self.txt_preview = tk.Text(dir_, bg=BG_INPUT, fg="#ffffff", insertbackground="#ffffff", relief=tk.FLAT,
-                                   wrap=tk.WORD, font=("Segoe UI", 11), padx=12, pady=12, height=14)
+                                   wrap=tk.WORD, font=("Segoe UI", 11), padx=12, pady=12, height=4)   # cresce até onde der
         self.txt_preview.pack(fill=tk.BOTH, expand=True, pady=(0, 12))
         self.txt_preview.tag_configure("negrito", font=("Segoe UI", 11, "bold"))
         self.txt_preview.tag_configure("marca", foreground=FG_MUTED)
