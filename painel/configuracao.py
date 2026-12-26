@@ -55,6 +55,11 @@ CONFIG_PADRAO: dict[str, Any] = {
     "wiki_jogo_dias": 7,          # de quantos em quantos dias confere se a wiki mudou (em segundo plano)
     "wikis": [],  # wikis MediaWiki (ex.: {"nome": "Wiki X", "api": "https://exemplo.fandom.com/api.php"})
     "gemini_raciocinio": "minimal",  # "minimal" = ~1,5 s (sem "pensar" muito); "" = padrão do modelo (~9 s)
+    "cartao_no_ticket": True,        # cartão com a sugestão e o resumo dentro da página do ticket (extensão do Chrome)
+    "cartao_resumo_min_mensagens": 5,   # o botão "Resumir" do cartão aparece a partir de tantas mensagens
+    "sugestao_automatica": False,    # True = a IA prepara a sugestão sozinha quando você fica com um ticket aberto
+    "sugestao_automatica_espera_s": 60,   # só depois de tantos segundos (se você responder antes, não gasta nada)
+    "sugestao_automatica_max_hora": 20,   # limite por hora, para proteger a cota
     "menu_porta": 47391,             # menu do botão direito no Chrome (extensao_chrome/) fala com o programa nesta porta; 0 desliga
 }
 

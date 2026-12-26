@@ -37,6 +37,8 @@ Tudo isso também está no **menu do botão direito do Chrome**, por uma extens�
 | `Ctrl+F7` | Monta o reporte de bug para o Discord da equipe (`Ticket` / `Jogador` + mensagem original) e copia; **Tab** troca para uma versão resumida pela IA |
 | `Ctrl+F9` | Guarda o texto escrito no ticket como uma nova resposta pronta |
 | Botão direito no Chrome | As mesmas funções pelo menu do navegador (extensão em `extensao_chrome/`) |
+| Cartão na página do ticket | Sugestão que leva em conta a conversa inteira, botão de colar e resumo de conversa longa |
+| Alertas do Windows | Avisam quando há mais de 20 tickets esperando ou mais de 10 denúncias pendentes |
 
 Quando a mensagem do jogador fala em bug ("não funciona", "travou", "deu erro"), o `Ctrl+F11` sempre inclui a resposta
 que pede print ou vídeo (`;pedirprint`) entre as opções.
@@ -69,12 +71,39 @@ negrito e parágrafos. Isso resolve um problema real: o anti-cheat do cliente do
 simuladas no Windows inteiro, e a colagem automática parava de funcionar. Se a extensão não responder, o programa
 volta sozinho ao teclado e deixa o texto copiado para um `Ctrl+V` manual.
 
-Para instalar:
+### Cartão na página do ticket
+
+![Cartão com a sugestão ao lado de um ticket inventado](docs/cartao.png)
+
+Com um ticket aberto (ou pendente), a extensão mostra um cartão no canto de cima da página:
+
+- **Sugestão:** se a busca local tem certeza, a resposta aparece na hora, sem gastar IA. Senão, **Gerar agora** pede à IA,
+  que lê a conversa inteira e não repete o que a equipe já disse. **Outra versão** guarda a anterior, para comparar.
+- **Colar** põe o texto na caixa de resposta, acima da assinatura. O cartão **nunca envia**: quem confere e envia é você.
+- **Resumir** aparece em conversas com 5 mensagens ou mais.
+- Dá para arrastar pela barra de cima (dois cliques nela voltam ao canto) e recolher. Sem o mouse em cima, ele fica
+  transparente.
+
+Notas internas da equipe **não entram na sugestão**, porque o texto vai para o jogador; no resumo, que só a equipe lê, elas
+entram marcadas. A IA também pode preparar a sugestão sozinha quando você fica um tempo no ticket, mas isso vem
+**desligado**. As opções ficam em `dados/config_painel.json`: `cartao_no_ticket`, `cartao_resumo_min_mensagens`,
+`sugestao_automatica`, `sugestao_automatica_espera_s` e `sugestao_automatica_max_hora`.
+
+### Alertas de fila
+
+De 2 em 2 minutos a extensão pergunta ao sistema de tickets **só o total** de tickets esperando e de denúncias pendentes.
+Passou do limite, aparece um aviso do Windows, uma vez só até o número baixar de novo; clicar nele abre a página. É preciso
+ter uma aba do sistema aberta. Os limites ficam no começo de `alertas.js`.
+
+### Instalar a extensão
+
 
 1. Abra `chrome://extensions` e ligue o **Modo do desenvolvedor**.
 2. Clique em **Carregar sem compactação** e escolha a pasta `extensao_chrome`.
-3. Em `manifest.json`, troque `https://tickets.exemplo.com/*` pelo endereço do seu sistema de tickets (é onde a ponte
-   pode ler e colar).
+3. Em `manifest.json`, troque `https://tickets.exemplo.com/*` (aparece duas vezes) pelo endereço do seu sistema de tickets:
+   é o único site em que a extensão pode ler e colar.
+4. Para o cartão e os alertas, ajuste também `sistema_tickets.js`. O endereço e o formato que estão lá são **inventados**: diga
+   de onde vêm as mensagens e os totais no seu sistema. Sem isso, o menu do botão direito funciona e o cartão não aparece.
 
 ## Como rodar
 
@@ -99,7 +128,7 @@ Os recursos de IA usam a API do **Google Gemini**, que tem camada gratuita. Crie
 { "gemini_api_key": "SUA_CHAVE_AQUI" }
 ```
 
-Sem a chave, tudo continua funcionando, exceto `Ctrl+F10`, `Ctrl+F8`, o resumo do `Ctrl+F7` e a parte de IA do `Ctrl+F11`.
+Sem a chave, tudo continua funcionando, exceto `Ctrl+F10`, `Ctrl+F8`, **Gerar** e **Resumir** no cartão, o resumo do `Ctrl+F7` e a parte de IA do `Ctrl+F11`.
 Antes de enviar um texto à IA, e-mails e números longos são trocados por marcadores e restaurados depois.
 
 ## Como usar com as suas respostas
@@ -151,6 +180,9 @@ flowchart LR
 - **Colagem por evento `paste` sintético** (`DataTransfer` com texto e HTML): o editor do ticket (ProseMirror) trata o
   evento como uma colagem real e mantém negrito e linhas em branco. Antes de colar, a extensão confere que o `;atalho`
   digitado está mesmo antes do cursor.
+- **O sistema de tickets fica num arquivo só** (`sistema_tickets.js`): o cartão, os alertas e o painel conhecem apenas um
+  formato próprio. O nome do jogador nem é pedido, e e-mails e números longos são mascarados antes da IA.
+- **Cartão em Shadow DOM fechado, só com texto puro:** nada que venha do ticket vira HTML, e o estilo da página não o afeta.
 - **Nenhum erro fecha o programa em silêncio:** tudo é registrado em `dados/erro_painel.log`.
 
 ## Estrutura
@@ -166,9 +198,10 @@ painel/
   busca.py, casos.py         # busca nas respostas e nos tickets já respondidos
   sugestoes.py               # escolhe a resposta para a mensagem do jogador
   gemini.py, privacidade.py  # chamadas à IA e a troca de dados pessoais por marcadores
+  cartao.py                  # cartão do ticket: lê a conversa e guarda a sugestão e o resumo
   ticket.py, wiki.py         # leitura do ticket, reporte de bug e consulta a wikis
   ui/                        # janela, editor, caixinhas perto do cursor e bandeja (Tkinter)
-extensao_chrome/             # menu do botão direito e ponte para ler e colar no ticket
+extensao_chrome/             # menu do botão direito, ponte com o ticket, cartão e alertas
 tests/                       # testes automáticos
 tickets_exemplo.json         # tickets fictícios (formato usado na busca de casos)
 iniciar_painel.vbs           # abre sem a janela preta (há também .bat e um .bat de diagnóstico)
@@ -186,12 +219,13 @@ python -m pytest
 ruff check .
 ```
 
-São 93 testes, e nenhum mexe no computador de quem roda: os arquivos vão para uma pasta temporária, a internet é
+São 122 testes, e nenhum mexe no computador de quem roda: os arquivos vão para uma pasta temporária, a internet é
 bloqueada, e o teclado e a área de transferência são falsos. Eles cobrem:
 
 - o expansor inteiro, da tecla digitada até o texto colado;
 - a janela de verdade, aberta em uma área de trabalho invisível do Windows;
 - o servidor da extensão, com requisições HTTP, inclusive as que ele precisa recusar;
+- o cartão do ticket: nota interna fora da sugestão, limite de uso da IA, mensagem nova que descarta a sugestão;
 - cota esgotada, chave recusada e modelo fora do ar na IA;
 - arquivo de respostas estragado e a volta da cópia boa.
 

@@ -63,7 +63,7 @@ def test_preflight_de_pagina_comum_e_recusado(pedir):
 def test_clique_no_menu_leva_o_texto_da_pagina(pedir, chamadas):
     corpo = {"pagina": "TICKET #1 ção", "selecao": "", "outro": "ignorado"}
     assert pedir("POST", "/menu?modo=resumo", corpo=corpo) == (200, "ok")
-    assert chamadas == [("resumo", {"pagina": "TICKET #1 ção", "selecao": ""})]
+    assert chamadas == [("resumo", {"pagina": "TICKET #1 ção", "selecao": "", "ticket": ""})]
 
 
 def test_modo_que_nao_existe_e_recusado(pedir, chamadas):
@@ -98,3 +98,8 @@ def test_porta_ocupada_nao_derruba_o_programa(monkeypatch, dados):
     monkeypatch.setattr("http.server.ThreadingHTTPServer", ocupada)
     assert ServidorMenu(47391, lambda *_: "ok").iniciar() is False
     assert "porta 47391 ocupada" in (dados / "erro_painel.log").read_text(encoding="utf-8")
+
+
+def test_cartao_leva_o_ticket_lido_pela_extensao(pedir, chamadas):
+    assert pedir("POST", "/acao?modo=cartao", corpo={"ticket": '{"id": "1"}', "selecao": "0"}) == (200, "ok")
+    assert chamadas == [("cartao", {"pagina": "", "selecao": "0", "ticket": '{"id": "1"}'})]
