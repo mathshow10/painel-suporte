@@ -7,9 +7,10 @@ import threading
 import time
 from typing import Any, Callable
 
+from .cartao import MODOS_CARTAO
 from .erros import registrar_erro
 
-MODOS_MENU = ("sugerir", "melhorar", "resumo", "reporte", "salvar")
+MODOS_MENU = ("sugerir", "melhorar", "resumo", "reporte", "salvar", *MODOS_CARTAO)
 
 
 class PonteChrome:
@@ -163,7 +164,7 @@ class ServidorMenu:
                         try:
                             bruto = json.loads(self.rfile.read(tam).decode("utf-8", "replace"))
                             if isinstance(bruto, dict):
-                                dados = {k: str(bruto.get(k) or "") for k in ("pagina", "selecao")}
+                                dados = {k: str(bruto.get(k) or "") for k in ("pagina", "selecao", "ticket")}
                         except ValueError:
                             dados = {}
                     self._responder(200, acionar(modo, dados))

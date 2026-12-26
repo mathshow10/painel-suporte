@@ -47,6 +47,10 @@ REPORTE DE BUG PARA O DISCORD
   Crie o post no Discord e cole com Ctrl+V; os detalhes extras (OBS, GM: ...) você completa. Esc ou qualquer tecla fecha.
   Se o jogador fizer DUAS perguntas, o Ctrl+F11 oferece como 1ª opção as duas respostas juntas ("＋ ;a + ;b").
 
+CARTÃO NA PÁGINA DO TICKET (extensão do Chrome)
+  Mostra a sugestão para a conversa inteira. "Gerar agora" chama o Gemini, "Colar" põe o texto na caixa (nunca envia) e
+  "Resumir" aparece em conversa longa. Arraste pela barra de cima. Ajuste o endereço do seu sistema em sistema_tickets.js.
+
 OUTROS MODOS
   python painel_suporte.py pedirprint         copia a resposta para o Ctrl+V
   python painel_suporte.py --listar         lista todos os atalhos

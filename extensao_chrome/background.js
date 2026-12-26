@@ -3,6 +3,7 @@
 // e ele faz exatamente o mesmo que o atalho de teclado correspondente.
 // Se mudar "menu_porta" no config_painel.json, mude aqui e no manifest.json também.
 const PORTA = 47391;
+importScripts("sistema_tickets.js", "alertas.js");   // alertas de fila e de denúncias
 
 const OPCOES = [
   { id: "sugerir",  titulo: "Sugerir resposta (Ctrl+F11)",       contextos: ["selection"] },
@@ -186,7 +187,28 @@ async function executarPedido(p) {
   }
 }
 
+// Cartão dentro da página do ticket (cartao.js): leva o pedido ao programa e devolve o que mostrar
+const MODOS_CARTAO = { estado: "cartao", gerar: "cartao_gerar", resumir: "cartao_resumo", usado: "cartao_usado" };
+
+async function pedirCartao(msg) {
+  try {
+    const r = await fetch(`http://127.0.0.1:${PORTA}/acao?modo=${MODOS_CARTAO[msg.acao] || "cartao"}`, {
+      method: "POST",
+      headers: { "X-Painel": "1", "Content-Type": "application/json" },
+      body: JSON.stringify({ ticket: String(msg.ticket || ""), selecao: String(msg.selecao || "") }),
+    });
+    if (r.ok) return await r.json();
+  } catch (e) {
+    // programa fechado: sem cartão
+  }
+  return { mostrar: false };
+}
+
 chrome.runtime.onMessage.addListener((msg, _remetente, responder) => {
+  if (msg && msg.tipo === "cartao") {
+    pedirCartao(msg).then(responder);
+    return true;                                    // resposta assíncrona
+  }
   if (msg && msg.tipo === "pedido" && msg.pedido) {
     executarPedido(msg.pedido).then(responder);
     return true;                                    // resposta assíncrona

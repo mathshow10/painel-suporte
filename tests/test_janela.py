@@ -239,3 +239,9 @@ def test_fechar_manda_para_a_bandeja_e_avisa_so_uma_vez(app):
     app._ao_fechar()
     assert app.root.state() == "withdrawn"
     assert len(app.bandeja.avisos) == 1
+
+
+def test_cartao_do_ticket_responde_pela_mesma_porta_do_menu(app):
+    ticket = {"id": "9012", "status": "aberto", "mensagens": [{"equipe": False, "html": "<p>oi</p>"}]}
+    assert json.loads(app._acao_menu("cartao", {"ticket": json.dumps(ticket)}))["mostrar"]
+    assert json.loads(app._acao_menu("cartao", {})) == {"mostrar": False}

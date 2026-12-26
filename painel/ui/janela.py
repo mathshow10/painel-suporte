@@ -5,6 +5,7 @@ cada uma na thread da interface.
 """
 from __future__ import annotations
 
+import json
 import os
 import queue
 import threading
@@ -16,6 +17,7 @@ from ..acervo import carregar_respostas, fazer_backup_diario, pegar_aviso_respos
 from ..ambiente import IS_WIN
 from ..area_transferencia import copiar_para_clipboard
 from ..busca import filtrar_respostas, formatar_resposta_final
+from ..cartao import MODOS_CARTAO, CartaoDoTicket
 from ..configuracao import FECHAMENTO_ROTULOS, carregar_config, salvar_config
 from ..erros import registrar_erro
 from ..expansor import Expansor
@@ -81,6 +83,7 @@ class Aplicacao(EditorDeRespostas, AssistenteIA, RelatorioDeBuscas):
         self._montar_ui()
         self._atualizar_lista()
         self._iniciar_expansor(usar_expansor, kb, janela)
+        self.cartao = CartaoDoTicket(lambda: self.cfg, lambda: list(self.respostas))
         self.servidor_menu: ServidorMenu | None = None
         porta = int(self.cfg.get("menu_porta", 0) or 0)
         if self.expansor is not None and porta > 0:      # menu do botão direito (extensão do Chrome)
@@ -554,6 +557,8 @@ class Aplicacao(EditorDeRespostas, AssistenteIA, RelatorioDeBuscas):
         if modo == "painel":
             self.fila.put(("tray", "abrir"))
             return "ok"
+        if modo in MODOS_CARTAO:
+            return json.dumps(self.cartao.atender(modo, dados or {}), ensure_ascii=False)
         if self.expansor is None:
             return "expansor indisponível"
         return self.expansor.acionar_pelo_menu(modo, dados)
